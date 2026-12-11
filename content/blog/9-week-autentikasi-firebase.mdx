@@ -1,22 +1,39 @@
 ---
 title: "Firebase Authentication di Android: Register dan Login dengan Email"
-description: "Hubungkan aplikasi Android ke Firebase, lalu ganti login lokal dengan Firebase Authentication. Sesi login bertahan setelah aplikasi ditutup."
-date: 2026-11-17
+description: "Pelajari cara kerja Firebase, hubungkan aplikasi Android ke Firebase, lalu ganti login lokal dengan Firebase Authentication. Sesi login bertahan setelah aplikasi ditutup."
+date: 2026-12-11
 tags: ["android", "kotlin", "firebase", "mobile"]
 published: true
-img: "/images/blogs/firebase-auth.png"
+img: "/images/blogs/kotlin/android-login.png"
 ---
 
 # Firebase Authentication di Android
 
-Sampai sekarang akun kita disimpan di HP dengan SharedPreferences. Artinya akun hanya ada di satu perangkat, dan password tersimpan sebagai teks biasa. Pada tutorial ini kita memakai **Firebase Authentication**, layanan milik Google yang menyimpan akun di server dan menangani keamanan password untuk kita.
+Sampai sekarang akun kita disimpan di HP dengan SharedPreferences. Ada tiga masalah dengan cara itu:
 
-Yang akan kamu kerjakan:
+1. **Akun hanya ada di satu perangkat.** Kalau pengguna ganti HP, akunnya hilang.
+2. **Password tersimpan sebagai teks biasa.** Siapa pun yang bisa membuka penyimpanan aplikasi bisa membacanya.
+3. **Tidak ada server.** Kita tidak bisa melihat siapa saja yang sudah mendaftar.
+
+Pada tutorial ini kita memakai **Firebase Authentication**, layanan milik Google yang menyimpan akun di server dan mengurus keamanan password untuk kita.
+
+## Tujuan Pembelajaran
+
+Setelah menyelesaikan tutorial ini, kamu bisa:
+
+- Menjelaskan apa itu Firebase, Backend as a Service, dan Firebase Authentication.
+- Menghubungkan aplikasi Android ke proyek Firebase.
+- Membuat fitur register dan login dengan email dan password.
+- Menjelaskan kenapa hasil permintaan internet datang lewat *callback*.
+- Membuat sesi login bertahan, sehingga pengguna tidak perlu login ulang.
+- Membaca dan membedakan *warning* dan *error* di Android Studio.
+
+## Yang Akan Kamu Kerjakan
 
 1. Membuat proyek Firebase dan menghubungkannya ke aplikasi.
 2. Mengganti `UserStorage` dengan `AuthRepository`.
 3. Mengubah Login dan Register agar memakai email dan password.
-4. Membuat sesi login bertahan, jadi pengguna tidak login ulang setiap membuka aplikasi.
+4. Membuat sesi login bertahan.
 
 Daftar todo masih memakai penyimpanan lokal. Itu kita ganti di tutorial berikutnya.
 
@@ -26,46 +43,167 @@ Daftar todo masih memakai penyimpanan lokal. Itu kita ganti di tutorial berikutn
 - Akun Google.
 - Koneksi internet. Emulator harus yang memiliki **Google Play** (ikon Play Store di daftar emulator).
 
-## Apa itu Firebase?
+## Dua Jenis "Console": Jangan Tertukar
 
-Firebase adalah kumpulan layanan backend dari Google. Kita memakai dua di antaranya:
+Di tutorial ini kata *console* muncul berkali-kali, dan ada dua hal berbeda yang bernama mirip.
+
+| Nama | Di mana | Fungsi |
+| --- | --- | --- |
+| **Firebase console** | Browser, alamat `console.firebase.google.com` | Mengatur proyek Firebase (membuat proyek, mengaktifkan Authentication, melihat daftar pengguna) |
+| Panel Build, Run, Logcat | Android Studio, bagian bawah | Melihat hasil build dan log aplikasi |
+
+Kalau tutorial menulis **Firebase console**, buka browser. Kalau menulis **Android Studio**, buka aplikasi Android Studio.
+
+## Konsep Dasar: Firebase
+
+### Apa itu Firebase?
+
+Firebase adalah kumpulan layanan backend dari Google. **Backend** adalah bagian aplikasi yang berjalan di server, yaitu tempat data disimpan dan aturan dijalankan. Aplikasi di HP adalah **frontend** (bagian yang dilihat pengguna).
+
+Cara kerja tanpa Firebase: kita harus membangun server sendiri, membuat database akun, menulis kode keamanan password, lalu menyewa tempat untuk menjalankannya. Dengan Firebase, semua itu sudah disediakan. Pendekatan ini disebut **Backend as a Service (BaaS)**.
+
+Analogi: membuat server sendiri seperti membangun gedung kantor. Memakai Firebase seperti menyewa ruang kantor yang sudah lengkap dengan resepsionis dan satpam.
+
+### Layanan Firebase yang Kita Pakai
 
 | Layanan | Fungsi | Dipakai di |
 | --- | --- | --- |
-| Authentication | Mengelola akun dan login | Pertemuan 9 |
+| Authentication | Mengelola akun dan login | Pertemuan 9 (sekarang) |
 | Cloud Firestore | Database di server | Pertemuan 10 dan 11 |
 
-Paket gratis (Spark) cukup untuk belajar dan tidak membutuhkan kartu kredit.
+Firebase punya banyak layanan lain (hosting, penyimpanan file, notifikasi, analitik), tetapi tidak kita pakai.
+
+### Paket Gratis (Spark)
+
+Paket Spark cukup untuk belajar dan tidak membutuhkan kartu kredit. Paket ini punya batas penggunaan. Untuk latihan kelas, batas tersebut sangat jarang tercapai. Rincian batas terbaru ada di halaman harga Firebase.
+
+### Apa itu Firebase Authentication?
+
+Firebase Authentication adalah layanan untuk **mengenali pengguna**. Ia menangani hal-hal yang rumit dan rawan salah kalau kita buat sendiri:
+
+- **Menyimpan akun** di server, jadi akun yang sama bisa dipakai dari HP mana pun.
+- **Mengamankan password.** Password tidak disimpan sebagai teks biasa. Yang disimpan adalah *hash*, yaitu hasil olahan satu arah yang tidak bisa dikembalikan menjadi password asli.
+- **Memeriksa login.** Saat pengguna login, Firebase membandingkan password yang diketik dengan hash yang tersimpan.
+- **Mengingat sesi login** di perangkat.
+
+Firebase Authentication mendukung banyak cara login (email dan password, Google, nomor telepon, dan lain-lain). Kita memakai yang paling sederhana: **email dan password**.
+
+### Istilah Penting
+
+| Istilah | Arti |
+| --- | --- |
+| **Autentikasi** | Membuktikan "siapa kamu" (login) |
+| **UID** | Kode unik milik setiap pengguna, dibuat Firebase. Dipakai sebagai identitas pengguna di database nanti |
+| **Sesi (session)** | Status "pengguna sedang login" yang diingat oleh perangkat |
+| **Token** | Bukti digital bahwa pengguna sudah login. Firebase membuat dan memperbaruinya otomatis, kita tidak mengurusnya |
+| **Hash** | Hasil olahan satu arah dari password, dipakai agar password asli tidak pernah tersimpan |
+
+## Alur Kerja yang Akan Kita Bangun
+
+```
+Pengguna            Aplikasi (Kotlin)         Firebase (server Google)
+   |                      |                            |
+   | isi email+password   |                            |
+   |--------------------->|                            |
+   |                      | login(email, password)     |
+   |                      |--------------------------->|
+   |                      |                            | cek ke database akun
+   |                      |      (menunggu balasan)    |
+   |                      |<---------------------------|
+   |                      | berhasil / gagal           |
+   | masuk Dashboard      |                            |
+   | atau pesan error     |                            |
+   |<---------------------|                            |
+```
+
+Perhatikan bagian "menunggu balasan". Permintaan lewat internet butuh waktu (bisa sepersekian detik, bisa beberapa detik). Inilah alasan kita memakai *callback* nanti di `AuthRepository`.
+
+Struktur lapisan di aplikasi kita:
+
+```
+LoginScreen / RegisterScreen   (ui: tampilan)
+            |
+            v
+      AuthRepository           (data: pintu ke Firebase)
+            |
+            v
+     Firebase Authentication   (server Google)
+```
+
+Tampilan tidak berbicara langsung ke Firebase. Ia hanya memanggil `AuthRepository`. Keuntungannya: kalau suatu hari Firebase diganti layanan lain, hanya `AuthRepository` yang perlu diubah.
 
 ## Langkah 1: Membuat Proyek Firebase
 
-1. Buka [console.firebase.google.com](https://console.firebase.google.com) dan login dengan akun Google.
+1. Buka [console.firebase.google.com](https://console.firebase.google.com) di browser dan login dengan akun Google.
 2. Klik **Create a project** (atau **Add project**), isi nama, misalnya `loginapp-kelas`.
 3. Google Analytics tidak kita perlukan, boleh dimatikan agar lebih cepat.
 4. Tunggu sampai proyek selesai dibuat, lalu klik **Continue**.
 
 {/* Tambahkan screenshot console di sini */}
 
+**Yang terjadi:** Firebase membuat "ruang kerja" khusus untuk aplikasimu di server Google. Semua akun pengguna nanti disimpan di proyek ini.
+
 ## Langkah 2: Mendaftarkan Aplikasi Android
 
-1. Di halaman utama proyek, klik ikon **Android**.
+Proyek Firebase belum tahu aplikasi mana yang akan memakainya. Kita harus mendaftarkan aplikasi kita.
+
+1. Di halaman utama proyek (**Project Overview**), klik ikon **Android**. Jika proyek sudah punya aplikasi, klik tombol **Add app** lalu pilih Android.
 2. Isi **Android package name** dengan `com.example.loginapp`. Nilainya harus **sama persis** dengan `applicationId` di `app/build.gradle.kts` (huruf besar dan kecil berpengaruh).
 3. Klik **Register app**.
 4. Klik **Download google-services.json**.
 5. Di Android Studio, ubah tampilan panel Project dari **Android** menjadi **Project** (menu di kiri atas panel). Pindahkan file `google-services.json` ke dalam folder `app/` (sejajar dengan `build.gradle.kts` milik modul app).
-6. Di console, klik **Next** sampai selesai. Langkah menambah SDK di console kita lewati, karena kita lakukan sendiri di langkah berikut.
+6. Kembali ke Firebase console, klik **Next** sampai selesai. Langkah menambah SDK di sana kita lewati, karena kita lakukan sendiri di Langkah 4.
 
 > Nama file harus tepat `google-services.json`. Jika browser menamainya `google-services (1).json`, ubah namanya.
 
+### Apa isi google-services.json?
+
+File ini adalah "kartu identitas" aplikasimu untuk Firebase. Isinya antara lain ID proyek, ID aplikasi, dan *API key*. Saat aplikasi dibangun, plugin `google-services` (Langkah 4) membaca file ini lalu menyiapkan konfigurasi agar aplikasi tahu harus terhubung ke proyek Firebase yang mana.
+
+Jika file ini salah folder, salah nama, atau package name tidak cocok, aplikasi tidak akan bisa terhubung ke Firebase.
+
 ## Langkah 3: Mengaktifkan Login Email/Password
 
-1. Di console, buka **Build → Authentication → Get started**.
-2. Pada tab **Sign-in method**, pilih **Email/Password**.
+Secara bawaan semua cara login dimatikan. Kita harus menyalakan yang kita pakai.
+
+Langkah ini dikerjakan di **Firebase console (browser)**, bukan di Android Studio.
+
+1. Di sidebar kiri Firebase console, klik **Security**, lalu pilih **Authentication**, lalu klik **Get started**.
+2. Di daftar penyedia login (**Sign-in method**), pilih **Email/Password**.
 3. Aktifkan **Email/Password** (bukan opsi *Email link* di bawahnya), lalu **Save**.
+
+> **Menu tidak ketemu?** Tampilan Firebase console sering berubah. Pada versi lama, Authentication ada di **Build → Authentication**. Pada tampilan baru, menu dikelompokkan di **Product categories** (Databases & Storage, Security, dan seterusnya). Cara paling pasti: ketik **Authentication** di kolom **Search for products** di bagian atas sidebar.
 
 ## Langkah 4: Menambahkan Firebase ke Gradle
 
-Template Android Studio terbaru menyimpan versi library di `gradle/libs.versions.toml`.
+Sekarang kita pindah ke **Android Studio**. Tujuan langkah ini ada dua:
+
+1. Menambahkan **library** Firebase, yaitu kode jadi yang bisa kita panggil dari aplikasi.
+2. Menambahkan **plugin google-services**, yang membaca `google-services.json`.
+
+### Peringatan: Dua File dengan Nama Sama
+
+Proyek Android punya **dua** file bernama `build.gradle.kts`. Ini kesalahan yang paling sering terjadi.
+
+| File | Lokasi | Disebut | Isinya |
+| --- | --- | --- | --- |
+| `build.gradle.kts` | Folder paling luar proyek | **Level proyek** | Hanya mendaftarkan plugin (dengan `apply false`) |
+| `app/build.gradle.kts` | Di dalam folder `app` | **Level modul** | Mengaktifkan plugin dan berisi `dependencies` |
+
+Aturan mudah diingat:
+
+- File **level proyek** tidak boleh punya blok `dependencies`.
+- Library Firebase **hanya** ditulis di file **level modul** (`app/build.gradle.kts`).
+
+Panduan resmi Firebase kadang menampilkan potongan kode yang bisa membuat pemula menaruhnya di file yang salah. Ikuti tutorial ini sesuai urutan.
+
+### Apa itu Version Catalog?
+
+Template Android Studio terbaru menyimpan semua nomor versi di satu file, `gradle/libs.versions.toml`. File ini disebut **version catalog**. Di file `build.gradle.kts`, kita memanggilnya dengan `libs.` di depan nama.
+
+Contoh: baris `firebase-auth` di file TOML dipanggil dengan `libs.firebase.auth` di Kotlin. Tanda hubung (`-`) otomatis menjadi titik (`.`).
+
+Keuntungannya: semua versi ada di satu tempat, jadi mudah diperbarui.
 
 ### 4.1 `gradle/libs.versions.toml`
 
@@ -85,7 +223,7 @@ firebase-firestore = { group = "com.google.firebase", name = "firebase-firestore
 google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }
 ```
 
-> Nomor versi di atas adalah yang terbaru saat tutorial ditulis. Cek versi terbaru di [dokumentasi Firebase](https://firebase.google.com/docs/android/setup).
+> Nomor versi di atas hanya **contoh** yang dipakai saat tutorial ditulis. Android Studio mungkin menampilkan peringatan bahwa ada versi yang lebih baru. Itu hanya saran. Untuk belajar, tetap pakai versi di tutorial agar hasilnya sama dengan yang lain. Versi terbaru bisa dicek di [dokumentasi Firebase](https://firebase.google.com/docs/android/setup).
 
 ### 4.2 `build.gradle.kts` (level proyek, di folder paling luar)
 
@@ -97,6 +235,10 @@ plugins {
     alias(libs.plugins.google.services) apply false
 }
 ```
+
+`apply false` artinya: "daftarkan plugin ini, tetapi jangan aktifkan di sini." Pengaktifannya dilakukan di modul `app`.
+
+Pastikan file ini **tidak** berisi blok `dependencies` dan tidak ada baris `id("com.google.gms.google-services") version ...` (itu cara penulisan lama yang bentrok dengan `alias` di atas).
 
 ### 4.3 `app/build.gradle.kts` (level modul)
 
@@ -124,13 +266,24 @@ dependencies {
 }
 ```
 
-Klik **Sync Now** pada banner yang muncul, lalu tunggu sampai selesai tanpa error.
+Keterangan:
+
+- **BoM** adalah "daftar paket versi yang sudah teruji cocok." Kita cukup menentukan satu versi BoM, dan semua library Firebase mengikutinya.
+- `firebase-auth` dipakai di tutorial ini. `firebase-firestore` kita siapkan untuk tutorial berikutnya.
 
 > **Jangan memakai library berakhiran `-ktx`** (misalnya `firebase-auth-ktx`) yang sering muncul di tutorial lama. Modul tersebut sudah dihapus dari Firebase BoM sejak versi 34.0.0. Fungsinya sudah digabung ke library utama.
 
-### 4.4 Izin internet
+### 4.4 Sync Gradle
 
-Buka `app/src/main/AndroidManifest.xml`, tambahkan satu baris di atas tag `<application>`:
+Setelah mengubah file Gradle, Android Studio harus **menyinkronkan** proyek supaya membaca perubahan itu.
+
+1. Klik **Sync Now** pada banner yang muncul di atas editor.
+2. Jika banner tidak muncul: menu **File → Sync Project with Gradle Files**.
+3. Lihat progres di panel **Build** (bagian bawah). Tunggu sampai selesai tanpa teks merah.
+
+### 4.5 Izin internet
+
+Buka `app/src/main/AndroidManifest.xml`, tambahkan satu baris di atas tag `application`:
 
 ```xml
 <uses-permission android:name="android.permission.INTERNET" />
@@ -138,9 +291,27 @@ Buka `app/src/main/AndroidManifest.xml`, tambahkan satu baris di atas tag `<appl
 
 SDK Firebase biasanya sudah menambahkan izin ini sendiri, tetapi menuliskannya eksplisit tidak merugikan dan membuat kodenya mudah dibaca.
 
+### Warning Bukan Error
+
+Setelah sync, kamu mungkin melihat tulisan kuning (warning) di file Gradle, misalnya:
+
+- *"A newer version of firebase-bom than ... is available"*: ada versi yang lebih baru. Boleh diabaikan.
+- *"Use version catalog instead"*: Android Studio menyarankan memindahkan nomor versi ke `libs.versions.toml`. Kalau kamu mengikuti langkah di atas, warning ini tidak muncul.
+
+Perbedaannya:
+
+| Jenis | Warna | Dampak |
+| --- | --- | --- |
+| **Warning** | Kuning | Saran. Aplikasi tetap bisa di-build dan dijalankan |
+| **Error** | Merah | Masalah nyata. Build gagal, harus diperbaiki |
+
+Notifikasi **Shortcuts conflicts** di pojok kanan bawah Android Studio juga bukan masalah. Itu hanya memberi tahu ada shortcut IDE yang bentrok dengan shortcut macOS, dan tidak ada hubungannya dengan build.
+
 ## Langkah 5: AuthRepository
 
 Di tutorial sebelumnya kita punya `UserStorage` yang menyimpan akun di HP. Sekarang kita buat pengganti yang berbicara dengan Firebase.
+
+**Repository** adalah kelas perantara: tampilan memanggil repository, repository yang mengurus sumber datanya.
 
 Klik kanan package `data`, pilih **New → Kotlin Class/File → File**, beri nama `AuthRepository`:
 
@@ -216,10 +387,33 @@ class AuthRepository {
 
 ### Membaca kode ini pelan-pelan
 
-- **`(String?) -> Unit`** adalah tipe fungsi: menerima `String?` (boleh null), tidak mengembalikan apa-apa. Ini callback yang akan dipanggil **nanti**, saat Firebase sudah membalas.
-- **`.addOnCompleteListener { task -> ... }`** artinya: "kerjakan blok ini ketika permintaan selesai, berhasil maupun gagal." Ini lambda yang sudah kita pelajari.
-- **Kenapa tidak `return` hasilnya langsung?** Permintaan internet butuh waktu. Jika fungsi menunggu, tampilan akan macet. Karena itu hasilnya "dikabari" lewat callback.
-- **`when (e) { is ... -> }`** mengecek tipe objek. Satu Exception bisa berasal dari banyak jenis kesalahan, dan kita beri pesan berbeda untuk tiap jenis.
+**`private val auth = FirebaseAuth.getInstance()`**
+Mengambil objek Firebase Authentication. Semua perintah ke Firebase lewat objek ini.
+
+**`auth.currentUser`**
+Berisi data pengguna yang sedang login, atau `null` kalau tidak ada yang login. Inilah yang membuat sesi bertahan: Firebase menyimpan status login di perangkat, jadi setelah aplikasi dibuka lagi, `currentUser` masih terisi.
+
+**`(String?) -> Unit`**
+Ini tipe fungsi: menerima `String?` (boleh null), tidak mengembalikan apa-apa. Fungsi ini disebut **callback**, yaitu fungsi yang kita titipkan untuk dipanggil **nanti**, saat Firebase sudah membalas.
+
+**`.addOnCompleteListener { task -> ... }`**
+Artinya: "kerjakan blok ini ketika permintaan selesai, berhasil maupun gagal." Objek `task` berisi hasilnya. `task.isSuccessful` bernilai true kalau berhasil, dan kalau gagal alasannya ada di `task.exception`.
+
+**Kenapa tidak `return` hasilnya langsung?**
+Permintaan internet butuh waktu. Jika fungsi menunggu sampai selesai, tampilan akan macet (tidak bisa disentuh). Karena itu fungsi langsung selesai, dan hasilnya "dikabari" belakangan lewat callback. Pola ini disebut **asinkron**.
+
+Perbandingan urutan eksekusi:
+
+```
+Sinkron  (tampilan macet):  kirim -> TUNGGU... -> hasil -> lanjut
+Asinkron (tampilan lancar): kirim -> lanjut ...... (nanti) hasil datang -> callback dipanggil
+```
+
+**`when (e) { is ... -> }`**
+Mengecek tipe objek. Satu `Exception` bisa berasal dari banyak jenis kesalahan, dan kita beri pesan berbeda untuk tiap jenis. Tanda `else` menangkap semua kasus yang tidak terdaftar.
+
+**Kenapa "Email atau password salah" dipakai untuk dua kasus?**
+Kalau pesannya dibedakan ("email tidak terdaftar" vs "password salah"), orang jahat bisa menebak email siapa saja yang terdaftar. Menggabungkan pesan lebih aman.
 
 ## Langkah 6: LoginScreen (versi Firebase)
 
@@ -290,6 +484,7 @@ fun LoginScreen(
 
         Button(
             onClick = {
+                // trim() membuang spasi di awal dan akhir (sering terbawa saat copy-paste)
                 val cleanEmail = email.trim()
 
                 if (cleanEmail.isEmpty() || password.isEmpty()) {
@@ -321,6 +516,23 @@ fun LoginScreen(
     }
 }
 ```
+
+### Apa yang berubah dari versi sebelumnya?
+
+| Sebelumnya | Sekarang |
+| --- | --- |
+| Menerima `UserStorage` | Menerima `AuthRepository` |
+| Login memakai username | Login memakai **email** |
+| Hasil langsung tersedia | Hasil datang lewat callback, ada state `isLoading` |
+
+### Kenapa butuh `isLoading`?
+
+Selama menunggu balasan Firebase, pengguna bisa menekan tombol berkali-kali dan mengirim banyak permintaan sekaligus. Dengan `isLoading`:
+
+1. Saat tombol ditekan, `isLoading = true`, tombol mati dan tulisannya berubah menjadi "Memproses...".
+2. Saat balasan datang, `isLoading = false`, tombol hidup lagi.
+
+Karena `isLoading` adalah *state* Compose, tampilan otomatis menyesuaikan setiap kali nilainya berubah.
 
 ## Langkah 7: RegisterScreen (versi Firebase)
 
@@ -446,6 +658,17 @@ fun RegisterScreen(
 }
 ```
 
+### Dua lapis validasi
+
+Ada dua tempat pengecekan data, dan keduanya punya tugas berbeda:
+
+| Lapis | Di mana | Tujuan |
+| --- | --- | --- |
+| Validasi di aplikasi | `if ... else if` di tombol | Cepat, tanpa internet. Menolak input yang jelas salah (kosong, format email salah, password pendek) |
+| Validasi di Firebase | Server | Aturan yang hanya server tahu (email sudah dipakai, password terlalu lemah) |
+
+Validasi di aplikasi **bukan pengganti** validasi di server. Ia hanya menghemat permintaan dan memberi respons lebih cepat.
+
 ## Langkah 8: AppNavigation
 
 **Ganti seluruh isi** `navigation/AppNavigation.kt` dengan:
@@ -519,6 +742,14 @@ fun AppNavigation() {
 }
 ```
 
+### Bagian terpenting: halaman awal
+
+```kotlin
+if (authRepository.isLoggedIn()) Screen.DASHBOARD else Screen.LOGIN
+```
+
+Di versi lama halaman awal selalu `LOGIN`. Sekarang aplikasi bertanya dulu ke Firebase: "ada pengguna yang masih login?" Kalau ya, langsung ke Dashboard. Inilah yang membuat pengguna tidak perlu login ulang setiap membuka aplikasi.
+
 ## Langkah 9: Membersihkan File Lama
 
 `UserStorage.kt` dan `User.kt` tidak dipakai lagi. Klik kanan masing-masing, pilih **Delete**. Jika Android Studio memberi peringatan masih ada yang memakai, periksa bahwa `LoginScreen`, `RegisterScreen`, dan `AppNavigation` sudah diganti seperti di atas.
@@ -527,35 +758,90 @@ fun AppNavigation() {
 
 1. Jalankan aplikasi pada emulator yang punya Google Play.
 2. Register dengan email dan password 6 karakter atau lebih. Kamu langsung masuk Dashboard.
-3. Di console Firebase, buka **Authentication → Users**. Email yang baru didaftarkan muncul di sana.
-4. Tutup aplikasi sepenuhnya, lalu buka lagi. Kamu **langsung masuk Dashboard** tanpa login ulang.
+3. Di **Firebase console** (browser), buka **Authentication**, lalu tab **Users**. Email yang baru didaftarkan muncul di sana, lengkap dengan kolom **User UID**.
+4. Tutup aplikasi sepenuhnya (geser keluar dari daftar aplikasi terbuka), lalu buka lagi. Kamu **langsung masuk Dashboard** tanpa login ulang.
 5. Tekan **Logout**, lalu login lagi dengan akun yang sama.
-6. Coba kesalahan: password salah, email format salah, register dengan email yang sudah ada, dan register saat internet dimatikan. Setiap kasus harus menampilkan pesan yang sesuai.
+6. Coba kesalahan, dan cocokkan pesannya:
+
+| Skenario | Pesan yang diharapkan |
+| --- | --- |
+| Email atau password dikosongkan | "Semua kolom wajib diisi" / "Email dan password wajib diisi" |
+| Format email salah (`abc`) | "Format email tidak valid" |
+| Password kurang dari 6 karakter | "Password minimal 6 karakter" |
+| Konfirmasi password beda | "Konfirmasi password tidak sama" |
+| Register dengan email yang sudah ada | "Email sudah terdaftar" |
+| Login dengan password salah | "Email atau password salah" |
+| Register saat internet dimatikan | "Tidak ada koneksi internet" |
 
 {/* Tambahkan screenshot halaman Users di console di sini */}
 
 > Daftar todo di Dashboard masih tersimpan di HP (SharedPreferences), dengan email sebagai kuncinya. Itu kita pindahkan ke Firestore di tutorial berikutnya.
+
+## Pemecahan Masalah
+
+Kalau aplikasi tidak bisa jalan, **baca dulu teks merah di panel Build** (bagian bawah Android Studio). Isinya hampir selalu menunjuk penyebabnya.
+
+| Gejala | Kemungkinan penyebab | Solusi |
+| --- | --- | --- |
+| Sync gagal, plugin `google-services` tidak ditemukan | Alias di `build.gradle.kts` tidak cocok dengan `libs.versions.toml` | Samakan penulisan: `google-services` di TOML menjadi `libs.plugins.google.services` |
+| Sync gagal setelah menambah plugin | Plugin dideklarasikan dua kali (`id(...)` dan `alias(...)`) di file level proyek | Sisakan satu saja: `alias(libs.plugins.google.services) apply false` |
+| Library Firebase tidak dikenali (`Unresolved reference`) | `dependencies` ditulis di file yang salah (level proyek) | Pindahkan ke `app/build.gradle.kts` |
+| Error `No matching client found for package name` | Package name di Firebase tidak sama dengan `applicationId` | Samakan keduanya, unduh ulang `google-services.json`, taruh di folder `app/` |
+| Aplikasi crash saat dibuka, log menyebut `FirebaseApp` belum diinisialisasi | Plugin `google-services` belum diaktifkan di `app/build.gradle.kts`, atau `google-services.json` tidak ada di `app/` | Cek Langkah 2 dan 4.3, lalu Sync ulang |
+| Register atau login selalu gagal | Metode Email/Password belum diaktifkan di Firebase console | Ulangi Langkah 3 |
+| Pesan "Tidak ada koneksi internet" | Emulator tidak punya internet | Cek koneksi emulator, coba restart emulator |
+| Tombol Run abu-abu | Device belum dipilih atau Sync belum selesai | Pilih emulator di daftar device, tunggu Sync selesai |
 
 ## Konsep yang Dipelajari
 
 | Konsep | Penjelasan |
 | --- | --- |
 | Backend as a Service | Server, database akun, dan keamanan disediakan Firebase |
+| Firebase Authentication | Layanan untuk mendaftarkan dan mengenali pengguna |
+| Hash | Password disimpan sebagai hasil olahan satu arah, bukan teks asli |
 | Repository | Kelas perantara antara tampilan dan sumber data |
 | Callback asinkron | Hasil permintaan internet datang **nanti**, bukan langsung |
 | State `isLoading` | Memberi tahu pengguna bahwa proses sedang berjalan |
 | Sesi persisten | Firebase menyimpan status login di perangkat |
+| Version catalog | Satu file (`libs.versions.toml`) untuk semua versi library |
+| Warning vs error | Warning adalah saran, error membuat build gagal |
 
 ## Batasan Versi Ini
 
 - **Belum ada verifikasi email dan fitur lupa password.** Firebase menyediakannya, tetapi tidak kita pakai agar materi tidak terlalu panjang.
 - **Callback bukan satu-satunya cara.** Kode produksi Android biasanya memakai *coroutines* untuk kode asinkron. Callback dipilih agar lebih mudah dipahami pemula.
 - **File `google-services.json` berisi identitas proyek Firebase.** Isinya bukan password dan tidak membuka akses ke data. Yang melindungi data adalah *security rules* (dibahas di Pertemuan 10), bukan kerahasiaan file ini.
+- **Nomor versi dan tampilan Firebase console bisa berubah.** Tutorial ini ditulis pada waktu tertentu. Kalau menu atau versi berbeda, pakai kolom pencarian di console dan baca dokumentasi resmi.
+
+## Pertanyaan untuk Diskusi
+
+1. Kenapa password tidak boleh disimpan sebagai teks biasa? Apa risikonya kalau database bocor?
+2. Apa yang terjadi kalau `register` dibuat tanpa callback, yaitu menunggu hasilnya langsung?
+3. Kenapa pesan error untuk email tidak terdaftar dan password salah dibuat sama?
+4. Kalau pengguna menutup aplikasi lalu membukanya lagi, bagian kode mana yang membuatnya langsung masuk Dashboard?
+5. Kenapa file `build.gradle.kts` di level proyek memakai `apply false`?
 
 ## Tantangan
 
 1. Tampilkan tombol lihat atau sembunyikan password.
 2. Tambahkan fitur **Lupa password** memakai `auth.sendPasswordResetEmail(email)`.
 3. Tampilkan `CircularProgressIndicator` saat `isLoading` bernilai true.
+4. Atur keyboard agar kolom email menampilkan tombol `@` (petunjuk: `KeyboardOptions` dan `KeyboardType.Email`).
+
+## Glosarium
+
+| Istilah | Arti singkat |
+| --- | --- |
+| Backend | Bagian aplikasi yang berjalan di server |
+| BaaS | Layanan backend siap pakai (contoh: Firebase) |
+| Autentikasi | Proses membuktikan identitas pengguna |
+| UID | ID unik pengguna di Firebase |
+| Sesi | Status "sedang login" yang diingat perangkat |
+| Hash | Hasil olahan satu arah dari password |
+| Callback | Fungsi yang dipanggil nanti saat proses selesai |
+| Asinkron | Proses yang berjalan tanpa membuat program menunggu |
+| BoM | Daftar versi library yang sudah teruji cocok bersama |
+| Version catalog | File terpusat untuk nomor versi (`libs.versions.toml`) |
+| Sync | Proses Android Studio membaca ulang konfigurasi Gradle |
 
 Di tutorial berikutnya, daftar todo kita pindahkan ke **Cloud Firestore**. Sampai jumpa! 🚀
