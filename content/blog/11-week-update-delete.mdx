@@ -1,0 +1,552 @@
+---
+title: "Cloud Firestore di Android (Bagian 2): Update, Delete, dan Menyelesaikan CRUD"
+description: "Lengkapi CRUD dengan Firestore langkah demi langkah: centang selesai, hapus dengan konfirmasi, edit judul lewat dialog, dan panduan memindahkan proyek kelompok ke Firebase."
+date: 2026-12-26
+tags: ["android", "kotlin", "firebase", "firestore", "compose"]
+published: true
+img: "/images/blogs/kotlin/android-login.png"
+---
+
+# Cloud Firestore di Android (Bagian 2): Update dan Delete
+
+Di bagian 1 kita sudah menyelesaikan **C**reate dan **R**ead. Sekarang kita lengkapi **U**pdate dan **D**elete.
+
+Bedanya dengan tutorial sebelumnya: **kamu tidak akan mengganti seluruh isi file.** Kode diberikan sepotong-sepotong, dan setiap potongan punya tempatnya sendiri. Sebelum menempel, baca dulu petunjuk **di mana** potongan itu diletakkan.
+
+## Tujuan Pembelajaran
+
+Setelah menyelesaikan tutorial ini, kamu bisa:
+
+- Mengubah satu field dokumen dengan `update` dan menghapus dokumen dengan `delete`.
+- Menghubungkan tombol di satu baris daftar ke fungsi di repository lewat *callback*.
+- Menampilkan dialog berdasarkan *state*.
+- Menjelaskan kenapa layar berubah walaupun kita tidak mengubah list `todos` sendiri.
+- Menguji apa yang terjadi saat security rules menolak perubahan.
+
+## Prasyarat
+
+- Bagian 1 sudah berjalan: tugas bisa ditambah dan tampil realtime.
+- Security rules dari bagian 1 sudah di-**Publish**. Aturan `allow read, write` di sana sudah mencakup update dan delete, jadi tidak perlu diubah.
+
+## Cara Mengikuti Tutorial Ini
+
+Hanya **dua file** yang kita sentuh:
+
+| File | Isinya |
+| --- | --- |
+| `data/TodoRepository.kt` | Perintah ke Firestore |
+| `ui/DashboardScreen.kt` | Tampilan |
+
+`DashboardScreen.kt` punya beberapa "daerah". Kenali dulu, karena petunjuk di bawah memakai nama-nama ini:
+
+```text
+DashboardScreen.kt
+│
+├── import ...
+│
+├── fun DashboardScreen(...) {
+│     ├── [A] daerah STATE      (baris-baris "var ... by remember")
+│     ├── [B] DisposableEffect
+│     ├── [C] Column { ... }    (isi layar, termasuk LazyColumn)
+│     └── [D] daerah DIALOG     (setelah kurung tutup Column, masih di dalam fungsi)
+│   }
+│
+├── fun TodoItem(...)           (satu baris tugas)
+│
+└── [E] paling bawah file
+```
+
+> **Tips:** setiap selesai menempel, rapikan indentasi dengan **Code → Reformat Code** (`Ctrl + Alt + L`, di Mac `Cmd + Option + L`). Kurung kurawal yang salah tempat jadi lebih mudah terlihat.
+
+Kalau Android Studio menandai sebuah kata dengan warna merah karena belum di-import, arahkan kursor ke kata itu lalu tekan `Alt + Enter` (di Mac `Option + Enter`).
+
+## Konsep: Update dan Delete di Firestore
+
+Setiap dokumen punya id. Dengan id itu kita bisa menunjuk dokumen yang tepat. Potongan berikut **hanya untuk dibaca**, jangan ditempel:
+
+```kotlin
+// UPDATE: ubah satu field saja, field lain tidak disentuh
+db.collection("users").document(uid).collection("todos")
+    .document(todoId)
+    .update("isDone", true)
+
+// DELETE: buang seluruh dokumen
+db.collection("users").document(uid).collection("todos")
+    .document(todoId)
+    .delete()
+```
+
+Bandingkan dengan versi lokal. Dulu kita harus mencari posisi dengan `indexOfFirst`, membuat salinan dengan `copy()`, mengganti elemen list, lalu menyimpan semuanya. Sekarang cukup **menunjuk dokumen dan mengirim perintah**. Daftar di layar diperbarui sendiri oleh listener dari bagian 1.
+
+Setiap fitur di bawah dikerjakan dengan pola yang sama:
+
+```text
+1. Repository   -> fungsi yang mengirim perintah ke Firestore
+2. TodoItem     -> tombol atau checkbox yang memberi tahu "aku ditekan"
+3. Dashboard    -> menghubungkan keduanya
+```
+
+## Persiapan: Merapikan Penanganan Error
+
+Sebentar lagi ada empat operasi yang bisa gagal (tambah, centang, hapus, edit). Supaya tidak menulis blok yang sama berulang kali, kita buat satu fungsi pelapor error.
+
+### Langkah 0.1: Buat `showError`
+
+**File:** `ui/DashboardScreen.kt`
+**Tempat:** daerah **[A]**, tepat di bawah baris `var newTitle by rememberSaveable { ... }`.
+
+```kotlin
+    // Satu fungsi untuk menampilkan pesan error dari semua operasi
+    val showError: (String) -> Unit = { message -> errorMessage = message }
+```
+
+### Langkah 0.2: Pakai di tombol Tambah
+
+**Tempat:** daerah **[C]**, di dalam `onClick` tombol **Tambah**.
+
+**Cari** kode ini:
+
+```kotlin
+todoRepository.add(uid, newTitle.trim()) { message ->
+    errorMessage = message
+}
+```
+
+**Ganti** menjadi:
+
+```kotlin
+todoRepository.add(uid, newTitle.trim(), showError)
+```
+
+### Langkah 0.3: Supaya pesan error tidak langsung hilang
+
+Di bagian 1, setiap kali listener mengirim data, pesan error dikosongkan. Akibatnya, saat server menolak perubahan, pesan error bisa terhapus sebelum sempat kamu baca, karena data lama langsung dikirim ulang.
+
+**Tempat:** daerah **[B]**, di dalam `onChange`. **Hapus** baris ini:
+
+```kotlin
+errorMessage = ""
+```
+
+Sebagai gantinya, pengguna yang menutup pesannya sendiri. **Tempat:** daerah **[C]**, cari blok `if (errorMessage.isNotEmpty())`, lalu tambahkan tombol ini **di bawah** `Text(...)`, masih di dalam kurung kurawal `if`:
+
+```kotlin
+            TextButton(onClick = { errorMessage = "" }) {
+                Text("Tutup")
+            }
+```
+
+Jalankan aplikasi. Tambah tugas harus tetap berfungsi seperti sebelumnya.
+
+## Fitur 1: Centang Tugas Selesai (Update)
+
+### Langkah 1.1: Fungsi `setDone` di Repository
+
+**File:** `data/TodoRepository.kt`
+**Tempat:** di bawah fungsi `listen`, **sebelum** kurung kurawal penutup class.
+
+```kotlin
+    // ===== UPDATE status =====
+    // update("field", nilai) hanya mengubah field itu saja
+    fun setDone(uid: String, todoId: String, isDone: Boolean, onError: (String) -> Unit) {
+        todosOf(uid).document(todoId)
+            .update("isDone", isDone)
+            .addOnFailureListener { e ->
+                onError(e.localizedMessage ?: "Gagal mengubah status")
+            }
+    }
+```
+
+### Langkah 1.2: Ubah `TodoItem` agar punya Checkbox
+
+**File:** `ui/DashboardScreen.kt`
+**Tempat:** fungsi `TodoItem`.
+
+Pertama, **ganti baris deklarasi fungsinya**:
+
+```kotlin
+fun TodoItem(todo: Todo, onToggle: () -> Unit) {
+```
+
+Kedua, **di dalam `Card`**, ganti blok `Text(...)` yang lama dengan `Row` berikut:
+
+```kotlin
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(
+                checked = todo.isDone,
+                onCheckedChange = { onToggle() }
+            )
+
+            Text(
+                text = todo.title,
+                modifier = Modifier.weight(1f)
+            )
+        }
+```
+
+`TodoItem` sengaja **tidak tahu apa pun tentang Firebase**. Ia hanya menampilkan data dan memberi tahu pemanggilnya lewat `onToggle`.
+
+Sekarang akan ada teks merah di baris `TodoItem(todo = todo)`. Itu wajar, kita perbaiki di langkah berikutnya.
+
+### Langkah 1.3: Hubungkan di Daftar
+
+**Tempat:** daerah **[C]**, di dalam `items(...)`. **Ganti** `TodoItem(todo = todo)` dengan:
+
+```kotlin
+TodoItem(
+    todo = todo,
+    onToggle = {
+        todoRepository.setDone(uid, todo.id, !todo.isDone, showError)
+    }
+)
+```
+
+Perhatikan `!todo.isDone`: kita mengirim **kebalikan** dari status sekarang.
+
+### Langkah 1.4: Coret Judul yang Sudah Selesai
+
+**Tempat:** fungsi `TodoItem`, di dalam `Text(...)`. Tambahkan koma setelah `modifier = Modifier.weight(1f)`, lalu tempel di bawahnya:
+
+```kotlin
+                textDecoration = if (todo.isDone) TextDecoration.LineThrough else TextDecoration.None
+```
+
+Tambahkan juga import-nya di bagian atas file:
+
+```kotlin
+import androidx.compose.ui.text.style.TextDecoration
+```
+
+### Langkah 1.5: Penghitung Tugas Selesai
+
+**Tempat:** daerah **[C]**. Cari `Text` yang menampilkan `"${todos.size} tugas"`, lalu ganti isi `text`-nya:
+
+```kotlin
+            text = "${todos.count { it.isDone }} dari ${todos.size} tugas selesai",
+```
+
+### Cek Poin 1
+
+Jalankan aplikasi.
+
+- Centang satu tugas. Judulnya tercoret dan penghitung berubah.
+- Buka **Firebase console → Firestore → Data**. Field `isDone` dokumen itu menjadi `true`.
+
+**Jawab sebelum lanjut:** di kode mana pun kamu tidak pernah mengubah `todos`. Lalu kenapa layarnya berubah?
+
+## Fitur 2: Hapus Tugas dengan Konfirmasi (Delete)
+
+Menghapus tidak bisa dibatalkan, jadi kita tanya dulu.
+
+### Langkah 2.1: Fungsi `delete` di Repository
+
+**File:** `data/TodoRepository.kt`
+**Tempat:** di bawah fungsi `setDone`.
+
+```kotlin
+    // ===== DELETE =====
+    fun delete(uid: String, todoId: String, onError: (String) -> Unit) {
+        todosOf(uid).document(todoId)
+            .delete()
+            .addOnFailureListener { e ->
+                onError(e.localizedMessage ?: "Gagal menghapus tugas")
+            }
+    }
+```
+
+### Langkah 2.2: State untuk Dialog
+
+**File:** `ui/DashboardScreen.kt`
+**Tempat:** daerah **[A]**, di bawah `showError`.
+
+```kotlin
+    // null = dialog tertutup, berisi Todo = dialog terbuka untuk tugas itu
+    var todoToDelete by remember { mutableStateOf<Todo?>(null) }
+```
+
+### Langkah 2.3: Tombol Hapus di `TodoItem`
+
+**Tambahkan parameter** ke deklarasi `TodoItem`:
+
+```kotlin
+fun TodoItem(todo: Todo, onToggle: () -> Unit, onDelete: () -> Unit) {
+```
+
+Lalu di dalam `Row`, **di bawah** blok `Text(...)` judul:
+
+```kotlin
+            TextButton(onClick = onDelete) { Text("Hapus") }
+```
+
+### Langkah 2.4: Hubungkan di Daftar
+
+**Tempat:** daerah **[C]**, di pemanggilan `TodoItem(...)`. Tambahkan koma setelah blok `onToggle = { ... }`, lalu tempel:
+
+```kotlin
+    onDelete = { todoToDelete = todo }
+```
+
+Perhatikan: menekan Hapus **belum menghapus apa pun**. Kita hanya "mengingat" tugas mana yang dipilih.
+
+### Langkah 2.5: Dialog Konfirmasi
+
+**Tempat:** daerah **[D]**, yaitu **setelah** kurung kurawal penutup `Column`, tetapi **sebelum** kurung kurawal penutup `DashboardScreen`.
+
+```kotlin
+    // ===== Dialog konfirmasi hapus =====
+    todoToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { todoToDelete = null },
+            title = { Text("Hapus tugas?") },
+            text = { Text("\"${target.title}\" akan dihapus permanen.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        todoRepository.delete(uid, target.id, showError)
+                        todoToDelete = null
+                    }
+                ) {
+                    Text("Hapus")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { todoToDelete = null }) {
+                    Text("Batal")
+                }
+            }
+        )
+    }
+```
+
+`?.let { ... }` artinya: jalankan blok ini **hanya jika** `todoToDelete` tidak `null`.
+
+> Bingung mencari kurung tutup `Column`? Klik tepat setelah kurung buka `{` milik `Column`. Android Studio akan menyorot pasangannya.
+
+### Cek Poin 2
+
+- Tekan **Hapus**, lalu **Batal**. Tugas tetap ada.
+- Tekan **Hapus**, lalu **Hapus**. Tugas hilang dari layar dan dari console.
+
+## Fitur 3: Edit Judul (Update Lagi)
+
+Kali ini dialognya punya kolom teks, jadi kita buat sebagai *composable* sendiri.
+
+### Langkah 3.1: Fungsi `updateTitle` di Repository
+
+**File:** `data/TodoRepository.kt`
+**Tempat:** di antara fungsi `setDone` dan `delete`.
+
+```kotlin
+    // ===== UPDATE judul =====
+    fun updateTitle(uid: String, todoId: String, title: String, onError: (String) -> Unit) {
+        todosOf(uid).document(todoId)
+            .update("title", title)
+            .addOnFailureListener { e ->
+                onError(e.localizedMessage ?: "Gagal mengubah judul")
+            }
+    }
+```
+
+### Langkah 3.2: Buat `EditTodoDialog`
+
+**File:** `ui/DashboardScreen.kt`
+**Tempat:** daerah **[E]**, paling bawah file, **di luar** fungsi mana pun.
+
+Mulai dari kerangkanya:
+
+```kotlin
+@Composable
+fun EditTodoDialog(
+    initialTitle: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    // Teks yang sedang diketik, diawali dengan judul lama
+    var title by remember { mutableStateOf(initialTitle) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit tugas") },
+        // ISI DIALOG
+        // TOMBOL SIMPAN
+        // TOMBOL BATAL
+    )
+}
+```
+
+Sekarang isi tiga komentar itu **satu per satu**. Ganti baris `// ISI DIALOG` dengan:
+
+```kotlin
+        text = {
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text("Judul tugas") },
+                singleLine = true
+            )
+        },
+```
+
+Ganti baris `// TOMBOL SIMPAN` dengan:
+
+```kotlin
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    // judul kosong tidak boleh disimpan
+                    if (title.isNotBlank()) {
+                        onSave(title.trim())
+                    }
+                }
+            ) {
+                Text("Simpan")
+            }
+        },
+```
+
+Ganti baris `// TOMBOL BATAL` dengan:
+
+```kotlin
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal")
+            }
+        }
+```
+
+Selama `confirmButton` belum ditempel, `AlertDialog` akan berwarna merah karena parameter itu wajib ada.
+
+### Langkah 3.3: Sambungkan Sendiri
+
+Tiga potongan berikut polanya **sama persis** dengan fitur Hapus. Tempat tiap potongan ada di judulnya, tetapi cobalah menebak dulu sebelum membaca.
+
+**Potongan 1, daerah [A]** (di bawah `todoToDelete`):
+
+```kotlin
+    var todoToEdit by remember { mutableStateOf<Todo?>(null) }
+```
+
+**Potongan 2, fungsi `TodoItem`.** Tambahkan parameter `onEdit: () -> Unit` di antara `onToggle` dan `onDelete`, lalu letakkan tombol ini **sebelum** tombol Hapus:
+
+```kotlin
+            TextButton(onClick = onEdit) { Text("Edit") }
+```
+
+**Potongan 3, pemanggilan `TodoItem(...)`**, di antara blok `onToggle` dan baris `onDelete`:
+
+```kotlin
+    onEdit = { todoToEdit = todo },
+```
+
+### Langkah 3.4: Tampilkan Dialognya
+
+**Tempat:** daerah **[D]**, **di atas** dialog konfirmasi hapus.
+
+```kotlin
+    // ===== Dialog edit judul =====
+    todoToEdit?.let { target ->
+        EditTodoDialog(
+            initialTitle = target.title,
+            onDismiss = { todoToEdit = null },
+            onSave = { updatedTitle ->
+                todoRepository.updateTitle(uid, target.id, updatedTitle, showError)
+                todoToEdit = null
+            }
+        )
+    }
+```
+
+### Cek Poin 3
+
+- Tekan **Edit**, ubah judul, **Simpan**.
+- Kosongkan judul lalu tekan **Simpan**. Tidak terjadi apa-apa. Baris kode mana yang menyebabkannya?
+
+## Pengujian Akhir
+
+1. Tambahkan 3 tugas. Penghitung menunjukkan "0 dari 3 tugas selesai".
+2. Centang, edit, dan hapus. Pastikan setiap perubahan tercermin di console Firestore.
+3. **Realtime:** ubah `isDone` sebuah dokumen dari console. Checkbox di aplikasi ikut berubah.
+4. Tutup aplikasi, buka lagi. Semua perubahan tetap ada.
+5. Login dengan akun yang sama di perangkat lain. Datanya sama.
+6. **Offline:** matikan internet, centang dan edit beberapa tugas. Layar tetap berubah. Nyalakan lagi, lalu lihat console.
+
+### Eksperimen: Saat Server Menolak
+
+Ini cara membuktikan bahwa rules benar-benar menjaga data.
+
+1. Di **Firebase console → Rules**, ganti sementara baris `allow read, write:` menjadi `allow read, create:` (syarat `if` setelahnya biarkan), lalu **Publish**.
+2. Tunggu sekitar satu menit, buka ulang aplikasi, lalu centang sebuah tugas.
+3. Amati: checkbox sempat berubah, lalu **kembali seperti semula**, dan muncul pesan `PERMISSION_DENIED`.
+4. **Kembalikan** menjadi `allow read, write:` lalu **Publish**.
+
+Kenapa sempat berubah? Firestore menerapkan perubahan ke salinan di HP lebih dulu agar aplikasi terasa cepat. Kalau server menolak, perubahan itu dibatalkan dan listener mengirim data asli.
+
+{/* Tambahkan screenshot hasil aplikasi di sini */}
+
+## Pemecahan Masalah
+
+| Gejala | Kemungkinan penyebab | Solusi |
+| --- | --- | --- |
+| Banyak teks merah mulai dari satu baris sampai akhir file | Kurung kurawal kurang atau lebih | Undo (`Ctrl + Z`, Mac `Cmd + Z`), lalu tempel lagi dan jalankan Reformat Code |
+| `No value passed for parameter 'onToggle'` (atau `onEdit`, `onDelete`) | Parameter sudah ditambah di `TodoItem`, tetapi belum diisi saat dipanggil | Cek pemanggilan `TodoItem(...)` di dalam `items` |
+| `Unresolved reference: todoToDelete` | State belum dibuat, atau dialog ditempel di luar `DashboardScreen` | Cek daerah [A] dan [D] |
+| `Unresolved reference: TextDecoration` | Import belum ada | Lihat Langkah 1.4 |
+| Tombol Edit atau Hapus tidak terlihat | `Text` judul tidak memakai `weight(1f)` | Cek modifier pada `Text` |
+| Dialog tidak muncul | Blok `?.let` belum ditempel, atau `onEdit`/`onDelete` belum mengisi state | Cek Langkah 2.4, 2.5, 3.3, dan 3.4 |
+| `PERMISSION_DENIED` | Rules belum di-Publish atau belum dikembalikan setelah eksperimen | Cek tab Rules |
+| `NOT_FOUND` saat menyimpan edit | Dokumennya sudah dihapus dari perangkat lain atau console | Normal: `update` tidak membuat dokumen baru |
+
+## Ringkasan CRUD: Lokal vs Firebase
+
+| Operasi | Versi lokal (Pertemuan 6 dan 7) | Versi Firebase |
+| --- | --- | --- |
+| **C**reate | `todos.add(...)` + `saveAll(...)` | `todosOf(uid).add(data)` |
+| **R**ead | `getAll(...)` sekali di awal | `addSnapshotListener` (realtime) |
+| **U**pdate | `copy()` + `todos[index] = ...` + `saveAll(...)` | `document(id).update("field", nilai)` |
+| **D**elete | `todos.remove(...)` + `saveAll(...)` | `document(id).delete()` |
+
+Pola barunya: **aplikasi mengirim perintah, Firestore mengirim balik data terbaru lewat listener.** Aplikasi tidak lagi mengubah list sendiri.
+
+## Memindahkan Proyek Kelompok ke Firebase
+
+Proyek kelompok kalian sudah punya pola yang sama dengan todo list. Kerjakan berurutan, dan **jalankan aplikasi setiap selesai satu langkah besar** supaya error tidak menumpuk:
+
+| Langkah | Yang dilakukan | Selesai jika |
+| --- | --- | --- |
+| 1 | Buat proyek Firebase untuk kelompok, aktifkan Authentication (Email/Password) dan Firestore | Database `(default)` sudah ada |
+| 2 | Terapkan setup Gradle, `google-services.json`, dan izin internet seperti Pertemuan 9 | Aplikasi masih bisa dijalankan |
+| 3 | Ganti login dan register lokal dengan `AuthRepository` | Akun muncul di console Authentication |
+| 4 | Ubah `data class` entitas kalian: `id: String` dan field lain dengan nilai default | Tidak ada lagi `id` bertipe `Long` |
+| 5 | Buat `NamaEntitasRepository` berisi `add` dan `listen`, lalu atur **security rules** | Data tambah muncul di console |
+| 6 | Ubah Dashboard: pakai `DisposableEffect` untuk `listen`, ganti pemanggilan `Storage` | Daftar tampil realtime |
+| 7 | Tambahkan `update` dan `delete` | Perubahan tercermin di console |
+
+> Pastikan path di kode (misalnya `users/{uid}/transaksi`) sama dengan path di rules. Ketidakcocokan keduanya adalah penyebab paling umum `PERMISSION_DENIED`.
+
+## Batasan
+
+- **Callback bukan satu-satunya cara.** Aplikasi produksi biasanya memakai coroutines dan ViewModel agar logika terpisah dari tampilan.
+- **Tidak ada indikator offline.** Firestore menyimpan perubahan sementara di perangkat dan mengirimnya saat internet kembali, tetapi aplikasi kita tidak memberi tahu pengguna kondisi tersebut.
+- **Dialog tertutup saat layar diputar**, karena state dialog memakai `remember`. Data aman karena ada di server.
+- **Tidak ada pagination.** Semua tugas dibaca sekaligus. Untuk data ribuan, perlu `limit()` dan paging.
+- **Rules hanya mengecek kepemilikan**, belum memvalidasi isi data (misalnya `title` tidak boleh kosong).
+
+## Pertanyaan untuk Diskusi
+
+1. Apa bedanya `update("title", ...)` dengan menulis ulang seluruh dokumen?
+2. Kenapa `TodoItem` menerima callback, bukan langsung menerima `TodoRepository`?
+3. Kenapa `todoToDelete` bertipe `Todo?` dan bukan `Boolean`?
+4. Pemeriksaan `title.isNotBlank()` ada di aplikasi. Apakah itu cukup untuk menjamin tidak ada judul kosong di database?
+
+## Latihan Mandiri
+
+1. **Filter:** tombol Semua, Belum Selesai, dan Selesai. (Petunjuk: filter di sisi aplikasi dengan `todos.filter { ... }`.)
+2. **Hapus semua yang selesai:** satu tombol, dengan dialog konfirmasi. (Petunjuk: loop `todos.filter { it.isDone }`, lalu panggil `delete` untuk tiap item.)
+3. **Pencarian:** kolom pencarian yang memfilter berdasarkan judul. (Petunjuk: `contains(query, ignoreCase = true)`.)
+4. **Validasi rules:** tambahkan syarat di rules agar `title` wajib berupa string dan tidak kosong. (Petunjuk: `request.resource.data.title is string`. Ingat, `delete` tidak punya `request.resource`, jadi pisahkan `write` menjadi `create, update` dan `delete`.)
+5. **Jam server:** ganti `System.currentTimeMillis()` dengan `FieldValue.serverTimestamp()` untuk `createdAt`. Pikirkan apa yang berubah pada tipe data saat dibaca kembali.
+
+Selamat berlatih dan semoga proyek kelompokmu berhasil! 🚀
